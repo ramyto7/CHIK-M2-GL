@@ -7,7 +7,7 @@ on:
       - main
       - develop
       - "feature/**"
-
+      - feature/customer-side
   pull_request:
     branches:
       - main
