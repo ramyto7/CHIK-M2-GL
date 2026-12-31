@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -10,6 +10,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { toast } from "sonner";
+import { fetchOrderStatus } from "@/lib/catalog";
 import { money, type Order } from "@/lib/ordering";
 
 const stages = [
@@ -20,8 +21,38 @@ const stages = [
   ["SERVED", "Enjoy your meal", "Good food. Great moments.", Utensils],
 ] as const;
 
-export function TrackingPage({ order, onBackToMenu }: { order: Order; onBackToMenu: () => void }) {
+export function TrackingPage({
+  order: initialOrder,
+  onBackToMenu,
+}: {
+  order: Order;
+  onBackToMenu: () => void;
+}) {
+  const [order, setOrder] = useState<Order>(initialOrder);
   const prev = useRef(order.status);
+
+  useEffect(() => {
+    setOrder(initialOrder);
+  }, [initialOrder]);
+
+  useEffect(() => {
+    if (!order.tracking_token || order.status === "SERVED" || order.status === "CANCELLED") {
+      return;
+    }
+
+    const interval = window.setInterval(async () => {
+      try {
+        const latest = await fetchOrderStatus(order.id);
+        if (latest) {
+          setOrder(latest);
+        }
+      } catch {
+        // Silently retry on next interval
+      }
+    }, 10000);
+
+    return () => window.clearInterval(interval);
+  }, [order.id, order.tracking_token, order.status]);
 
   useEffect(() => {
     if (prev.current !== order.status) {
@@ -46,8 +77,9 @@ export function TrackingPage({ order, onBackToMenu }: { order: Order; onBackToMe
         <div className="eyebrow">{stopped ? "ORDER UPDATE" : "THANK YOU FOR ORDERING"}</div>
         <h1>{stopped ? "An update on your order." : "Good food is on its way."}</h1>
         <p>
-          Order #{order.id.slice(0, 8).toUpperCase()} <span aria-hidden="true">·</span>{" "}
-          <MapPin size={14} aria-hidden="true" /> Table {order.table}
+          Order #{order.order_number ?? order.id.slice(0, 8).toUpperCase()}{" "}
+          <span aria-hidden="true">·</span> <MapPin size={14} aria-hidden="true" /> Table{" "}
+          {order.table}
         </p>
         <span className="tracking-live">
           <span className="status-dot" aria-hidden="true" />
@@ -90,7 +122,7 @@ export function TrackingPage({ order, onBackToMenu }: { order: Order; onBackToMe
         <aside className="order-summary">
           <h2>Your order</h2>
           {order.items.map((item) => (
-            <div className="summary-row" key={item.foodId}>
+            <div className="summary-row" key={item.productId}>
               <div>
                 <span>
                   {item.quantity}× {item.name}

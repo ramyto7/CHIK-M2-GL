@@ -1,4 +1,14 @@
-import type { Food } from "@/lib/ordering";
+type Food = {
+  id: number;
+  name: string;
+  description: string;
+  category: string;
+  price: number;
+  available: boolean;
+  special: boolean;
+  image_key: string;
+  tag: string | null;
+};
 
 export const MOCK_MENU: Food[] = [
   {

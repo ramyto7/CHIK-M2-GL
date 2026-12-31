@@ -2,39 +2,51 @@ import { useState } from "react";
 import { ArrowLeft, MapPin, Check, ArrowRight, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useCart } from "@/components/customer/cart-context";
+import { submitOrder } from "@/lib/catalog";
 import {
   cartTotal,
   createUuid,
   money,
   orderSchema,
   resolveTable,
-  type Food,
+  type DailySpecial,
   type Order,
+  type Product,
 } from "@/lib/ordering";
 
 export function CheckoutPage({
-  foods,
+  products,
+  dailySpecial,
   tableCode,
   onBackToCart,
   onOrderCreated,
 }: {
-  foods: Food[];
-  tableCode?: string | undefined;
+  products: Product[];
+  dailySpecial?: DailySpecial | null;
+  tableCode?: string | null | undefined;
   onBackToCart: () => void;
   onOrderCreated: (order: Order) => void;
 }) {
   const { items, clear } = useCart();
+  const [orderNote, setOrderNote] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const table = resolveTable(tableCode);
-  const unavailable = items.some((i) => !foods.find((f) => f.id === i.foodId)?.available);
-  const total = cartTotal(items, foods);
+  const unavailable = items.some((i) => !products.find((p) => p.id === i.productId)?.is_available);
+  const total = cartTotal(items, products, dailySpecial);
 
-  const handleConfirmOrder = () => {
+  const getUnitPrice = (product: Product) =>
+    dailySpecial?.is_active &&
+    dailySpecial.product_id === product.id &&
+    dailySpecial.special_price !== null
+      ? dailySpecial.special_price
+      : product.price;
+
+  const handleConfirmOrder = async () => {
     if (!table || items.length === 0 || unavailable || isSubmitting) return;
 
     const validation = orderSchema.safeParse({
-      table: String(table.number),
+      table: table.number,
       items,
       request: createUuid(),
       token: createUuid(),
@@ -45,37 +57,23 @@ export function CheckoutPage({
     }
 
     setIsSubmitting(true);
-
-    const now = new Date().toISOString();
-    const orderItems = items.map((item) => {
-      const food = foods.find((f) => f.id === item.foodId);
-      return {
-        ...item,
-        name: food?.name ?? "Unavailable dish",
-        price: food?.price ?? 0,
-        image_key: food?.image_key ?? "burger",
-      };
-    });
-
-    const newOrder: Order = {
-      id: createUuid(),
-      table: table.number,
-      items: orderItems,
-      total,
-      status: "PENDING",
-      created_at: now,
-      updated_at: now,
-    };
-
-    clear();
-    setIsSubmitting(false);
-    onOrderCreated(newOrder);
+    try {
+      const created = await submitOrder(table.number, items, orderNote.trim() || undefined);
+      clear();
+      toast.success("Order sent to the kitchen!");
+      onOrderCreated(created);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not submit your order.";
+      toast.error(message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <main className="inner-page">
       <a
-        href="#cart"
+        href="/cart"
         onClick={(e) => {
           e.preventDefault();
           onBackToCart();
@@ -116,21 +114,33 @@ export function CheckoutPage({
             <p>Your cart is empty. Add a dish before ordering.</p>
           ) : (
             items.map((item) => {
-              const food = foods.find((f) => f.id === item.foodId);
+              const product = products.find((p) => p.id === item.productId);
+              const unitPrice = product ? getUnitPrice(product) : 0;
               return (
-                <div className="review-item" key={item.foodId}>
+                <div className="review-item" key={item.productId}>
                   <span className="review-qty">{item.quantity}×</span>
                   <div>
-                    <h3>{food?.name ?? "Unavailable dish"}</h3>
+                    <h3>{product?.name ?? "Unavailable dish"}</h3>
                     {item.remark && <p>{item.remark}</p>}
                   </div>
-                  <strong>{money((food?.price ?? 0) * item.quantity)}</strong>
+                  <strong>{money(unitPrice * item.quantity)}</strong>
                 </div>
               );
             })
           )}
+
+          <label className="remark-label" style={{ marginTop: 22 }}>
+            Order note for the kitchen <span>(optional · 300 characters)</span>
+            <input
+              maxLength={300}
+              placeholder="Allergies, cutlery request, or serving preference..."
+              value={orderNote}
+              onChange={(e) => setOrderNote(e.target.value)}
+            />
+          </label>
+
           <a
-            href="#cart"
+            href="/cart"
             onClick={(e) => {
               e.preventDefault();
               onBackToCart();

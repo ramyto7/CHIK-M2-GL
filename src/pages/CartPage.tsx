@@ -1,26 +1,37 @@
 import { ArrowLeft, ArrowRight, Minus, Plus, Trash2, ShoppingBag, Info } from "lucide-react";
 import { useCart } from "@/components/customer/cart-context";
 import { FoodImage } from "@/components/customer/food-image";
-import { cartTotal, money, type Food } from "@/lib/ordering";
+import { cartTotal, money, type DailySpecial, type Product } from "@/lib/ordering";
 
 export function CartPage({
-  foods,
+  products,
+  dailySpecial,
   onBackToMenu,
   onGoToCheckout,
 }: {
-  foods: Food[];
+  products: Product[];
+  dailySpecial?: DailySpecial | null;
   onBackToMenu: () => void;
   onGoToCheckout: () => void;
 }) {
   const { items, update, remove } = useCart();
-  const total = cartTotal(items, foods);
+  const total = cartTotal(items, products, dailySpecial);
   const itemCount = items.reduce((s, i) => s + i.quantity, 0);
-  const hasUnavailable = items.some((i) => !foods.find((f) => f.id === i.foodId)?.available);
+  const hasUnavailable = items.some(
+    (i) => !products.find((p) => p.id === i.productId)?.is_available,
+  );
+
+  const getUnitPrice = (product: Product) =>
+    dailySpecial?.is_active &&
+    dailySpecial.product_id === product.id &&
+    dailySpecial.special_price !== null
+      ? dailySpecial.special_price
+      : product.price;
 
   return (
     <main className="inner-page">
       <a
-        href="#menu"
+        href="/menu"
         onClick={(e) => {
           e.preventDefault();
           onBackToMenu();
@@ -49,11 +60,11 @@ export function CartPage({
         <div className="checkout-grid">
           <div className="cart-items">
             {items.map((item) => {
-              const food = foods.find((f) => f.id === item.foodId);
-              if (!food) {
+              const product = products.find((p) => p.id === item.productId);
+              if (!product) {
                 return (
-                  <article className="cart-item" key={item.foodId}>
-                    <FoodImage imageKey="fallback" name="Unavailable dish" />
+                  <article className="cart-item" key={item.productId}>
+                    <FoodImage name="Unavailable dish" />
                     <div className="cart-item-body">
                       <div className="cart-item-top">
                         <h3>Unavailable dish</h3>
@@ -61,7 +72,7 @@ export function CartPage({
                           type="button"
                           className="icon-button"
                           aria-label="Remove unavailable dish"
-                          onClick={() => remove(item.foodId)}
+                          onClick={() => remove(item.productId)}
                         >
                           <Trash2 size={16} aria-hidden="true" />
                         </button>
@@ -74,46 +85,48 @@ export function CartPage({
                 );
               }
 
+              const unitPrice = getUnitPrice(product);
+
               return (
-                <article className="cart-item" key={item.foodId}>
-                  <FoodImage imageKey={food.image_key} name={food.name} />
+                <article className="cart-item" key={item.productId}>
+                  <FoodImage src={product.image_url} name={product.name} />
                   <div className="cart-item-body">
                     <div className="cart-item-top">
-                      <h3>{food.name}</h3>
+                      <h3>{product.name}</h3>
                       <button
                         type="button"
                         className="icon-button"
-                        aria-label={`Remove ${food.name}`}
-                        onClick={() => remove(food.id)}
+                        aria-label={`Remove ${product.name}`}
+                        onClick={() => remove(product.id)}
                       >
                         <Trash2 size={16} aria-hidden="true" />
                       </button>
                     </div>
                     <p>
-                      {money(food.price)} each{" "}
-                      {!food.available && (
+                      {money(unitPrice)} each{" "}
+                      {!product.is_available && (
                         <span className="unavailable">· No longer available — please remove</span>
                       )}
                     </p>
                     <div className="quantity">
                       <button
                         type="button"
-                        aria-label={`Decrease ${food.name}`}
+                        aria-label={`Decrease ${product.name}`}
                         disabled={item.quantity === 1}
-                        onClick={() => update(food.id, { quantity: item.quantity - 1 })}
+                        onClick={() => update(product.id, { quantity: item.quantity - 1 })}
                       >
                         <Minus size={14} aria-hidden="true" />
                       </button>
                       <span>{item.quantity}</span>
                       <button
                         type="button"
-                        aria-label={`Increase ${food.name}`}
+                        aria-label={`Increase ${product.name}`}
                         disabled={item.quantity === 99}
-                        onClick={() => update(food.id, { quantity: item.quantity + 1 })}
+                        onClick={() => update(product.id, { quantity: item.quantity + 1 })}
                       >
                         <Plus size={14} aria-hidden="true" />
                       </button>
-                      <strong>{money(food.price * item.quantity)}</strong>
+                      <strong>{money(unitPrice * item.quantity)}</strong>
                     </div>
                     <label className="remark-label">
                       Special instructions <span>(optional · 200 characters)</span>
@@ -121,7 +134,7 @@ export function CartPage({
                         maxLength={200}
                         placeholder="No onions? Sauce on the side?"
                         value={item.remark}
-                        onChange={(e) => update(food.id, { remark: e.target.value })}
+                        onChange={(e) => update(product.id, { remark: e.target.value })}
                       />
                     </label>
                   </div>
@@ -154,7 +167,7 @@ export function CartPage({
               </button>
             )}
             <a
-              href="#menu"
+              href="/menu"
               onClick={(e) => {
                 e.preventDefault();
                 onBackToMenu();

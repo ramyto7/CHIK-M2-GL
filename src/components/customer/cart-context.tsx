@@ -10,13 +10,13 @@ import {
 import { z } from "zod";
 import { cartItemSchema, type CartItem } from "@/lib/ordering";
 
-const CART_STORAGE_KEY = "chik_customer_cart_v1";
+const CART_STORAGE_KEY = "chik_customer_cart_v2";
 
 type CartContextValue = {
   items: CartItem[];
-  add: (id: number) => void;
-  update: (id: number, patch: Partial<CartItem>) => void;
-  remove: (id: number) => void;
+  add: (productId: string) => void;
+  update: (productId: string, patch: Partial<CartItem>) => void;
+  remove: (productId: string) => void;
   clear: () => void;
 };
 
@@ -50,19 +50,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [items]);
 
-  const add = useCallback((id: number) => {
-    if (!Number.isInteger(id) || id <= 0) return;
+  const add = useCallback((productId: string) => {
+    if (!productId) return;
     setItems((prev) =>
-      prev.some((i) => i.foodId === id)
-        ? prev.map((i) => (i.foodId === id ? { ...i, quantity: clampQuantity(i.quantity + 1) } : i))
-        : [...prev, { foodId: id, quantity: 1, remark: "" }],
+      prev.some((i) => i.productId === productId)
+        ? prev.map((i) =>
+            i.productId === productId ? { ...i, quantity: clampQuantity(i.quantity + 1) } : i,
+          )
+        : [...prev, { productId, quantity: 1, remark: "" }],
     );
   }, []);
 
-  const update = useCallback((id: number, patch: Partial<CartItem>) => {
+  const update = useCallback((productId: string, patch: Partial<CartItem>) => {
     setItems((prev) =>
       prev.map((i) => {
-        if (i.foodId !== id) return i;
+        if (i.productId !== productId) return i;
         return {
           ...i,
           ...patch,
@@ -73,8 +75,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const remove = useCallback((id: number) => {
-    setItems((prev) => prev.filter((i) => i.foodId !== id));
+  const remove = useCallback((productId: string) => {
+    setItems((prev) => prev.filter((i) => i.productId !== productId));
   }, []);
 
   const clear = useCallback(() => {

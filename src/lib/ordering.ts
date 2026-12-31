@@ -1,14 +1,13 @@
 import { z } from "zod";
-import { MOCK_TABLES } from "@/data/mockData/menu";
 
 export const cartItemSchema = z.object({
-  foodId: z.number().int().positive(),
+  productId: z.string().min(1),
   quantity: z.number().int().min(1).max(99),
   remark: z.string().max(200),
 });
 
 export const orderSchema = z.object({
-  table: z.string().min(1),
+  table: z.number().int().min(1).max(200),
   items: z.array(cartItemSchema).min(1).max(50),
   request: z.uuid(),
   token: z.uuid(),
@@ -16,22 +15,60 @@ export const orderSchema = z.object({
 
 export type CartItem = z.infer<typeof cartItemSchema>;
 
-export type Food = {
-  id: number;
+export type Category = {
+  id: string;
+  name: string;
+  slug: string;
+  icon: string;
+  image_url: string | null;
+  position: number;
+  is_active: boolean;
+};
+
+export type Product = {
+  id: string;
+  category_id: string;
+  category_name?: string;
   name: string;
   description: string;
-  category: string;
   price: number;
-  available: boolean;
-  special: boolean;
-  image_key: string;
+  image_url: string | null;
+  is_available: boolean;
+  ingredients: string[];
+  prep_time_minutes: number | null;
   tag: string | null;
+};
+
+export type DailySpecial = {
+  id: string;
+  product_id: string;
+  title: string | null;
+  description: string | null;
+  special_price: number | null;
+  is_active: boolean;
+  product?: Product;
+};
+
+export type RestaurantTable = {
+  id: string;
+  table_number: number;
+  label: string | null;
+  qr_code_path: string | null;
+  is_active: boolean;
+};
+
+export type OrderItemSnapshot = CartItem & {
+  name: string;
+  price: number;
+  image_url: string | null;
 };
 
 export type Order = {
   id: string;
+  order_number?: number;
   table: number;
-  items: (CartItem & { name: string; price: number; image_key: string })[];
+  tracking_token?: string;
+  items: OrderItemSnapshot[];
   total: number;
   status: string;
   created_at: string;
@@ -40,20 +77,29 @@ export type Order = {
 
 export const money = (value: number) => `${new Intl.NumberFormat("en-US").format(value)} DA`;
 
-export const cartTotal = (cart: CartItem[], foods: Food[]) =>
-  cart.reduce(
-    (sum, item) =>
-      sum + (foods.find((food) => food.id === item.foodId)?.price ?? 0) * item.quantity,
-    0,
-  );
+export const cartTotal = (
+  cart: CartItem[],
+  products: Product[],
+  activeSpecial?: DailySpecial | null,
+) =>
+  cart.reduce((sum, item) => {
+    const product = products.find((p) => p.id === item.productId);
+    if (!product) return sum;
+    const unitPrice =
+      activeSpecial?.is_active &&
+      activeSpecial.product_id === product.id &&
+      activeSpecial.special_price !== null
+        ? activeSpecial.special_price
+        : product.price;
+    return sum + unitPrice * item.quantity;
+  }, 0);
 
-export function resolveTable(tableCode?: string): { id: number; number: number } | null {
+export function resolveTable(tableCode?: string | null): { id: number; number: number } | null {
   if (!tableCode) return null;
   const trimmed = tableCode.trim();
   if (!trimmed) return null;
-  if (MOCK_TABLES[trimmed]) return MOCK_TABLES[trimmed];
-  const parsed = Number(trimmed.replace("chik-table-", ""));
-  if (Number.isInteger(parsed) && parsed > 0) {
+  const parsed = Number(trimmed.replace(/^chik-table-/i, ""));
+  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 200) {
     return { id: parsed, number: parsed };
   }
   return null;
@@ -68,4 +114,12 @@ export function createUuid(): string {
     const v = c === "x" ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
+}
+
+export function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }

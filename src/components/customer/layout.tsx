@@ -1,15 +1,15 @@
-import { ShoppingBag, UtensilsCrossed, MapPin, ArrowUpRight } from "lucide-react";
+import { ShoppingBag, UtensilsCrossed, MapPin, ArrowUpRight, Shield } from "lucide-react";
 import { resolveTable } from "@/lib/ordering";
 import { useCart } from "./cart-context";
 
-export type AppView = "menu" | "cart" | "checkout" | "tracking";
+export type AppView = "menu" | "cart" | "checkout" | "tracking" | "admin";
 
 export function Header({
   table,
   currentView = "menu",
   onNavigate,
 }: {
-  table?: string | undefined;
+  table?: string | null | undefined;
   currentView?: AppView;
   onNavigate: (view: AppView) => void;
 }) {
@@ -20,7 +20,7 @@ export function Header({
   return (
     <header className="site-header">
       <a
-        href="#menu"
+        href="/menu"
         onClick={(e) => {
           e.preventDefault();
           onNavigate("menu");
@@ -34,7 +34,7 @@ export function Header({
       </a>
       <nav aria-label="Main navigation">
         <a
-          href="#menu"
+          href="/menu"
           onClick={(e) => {
             e.preventDefault();
             onNavigate("menu");
@@ -44,13 +44,26 @@ export function Header({
         >
           Our menu
         </a>
+        <a
+          href="/admin"
+          onClick={(e) => {
+            e.preventDefault();
+            onNavigate("admin");
+          }}
+          className={currentView === "admin" ? "nav-menu" : undefined}
+          aria-current={currentView === "admin" ? "page" : undefined}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+        >
+          <Shield size={14} aria-hidden="true" />
+          Admin
+        </a>
         <span className="table-pill">
           <MapPin size={14} aria-hidden="true" />
           {resolvedTable ? `Table ${resolvedTable.number}` : "Dine in"}
           <span className="status-dot" aria-hidden="true" />
         </span>
         <a
-          href="#cart"
+          href="/cart"
           onClick={(e) => {
             e.preventDefault();
             onNavigate("cart");
@@ -78,7 +91,7 @@ export function Footer() {
       <p>
         Made with love. Served with a smile. <ArrowUpRight size={14} aria-hidden="true" />
       </p>
-      <small>Prices in Algerian dinar (DA) · Sample menu</small>
+      <small>Prices in Algerian dinar (DA) · QR Digital Menu</small>
     </footer>
   );
 }
