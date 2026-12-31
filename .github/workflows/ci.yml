@@ -3,9 +3,15 @@ name: CHIK19 - Continuous Integration
 
 on:
   push:
-    branches: [main, develop]
+    branches:
+      - main
+      - develop
+      - "feature/**"
+      - feature/customer-side
   pull_request:
-    branches: [main, develop]
+    branches:
+      - main
+      - develop
 
 jobs:
   ci:
@@ -22,14 +28,13 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Run tests
         run: npm test -- --passWithNoTests
-        continue-on-error: true
 
       - name: Build application
-        run: npm run build --if-present
+        run: npm run build
 
       - name: CI completed
         run: echo "CHIK 19 CI completed successfully!"
