@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
+import { useAuth } from "../../contexts/AuthContext";
 
 interface AdminLayoutProps {
-  children: (searchQuery: string) => ReactNode;
+  children: (searchQuery: string, activePage: string) => ReactNode;
 }
 
 const navigation: { label: string; icon: IconName; section: string }[] = [
@@ -17,13 +18,14 @@ const navigation: { label: string; icon: IconName; section: string }[] = [
 ];
 
 export function AdminLayout({ children }: AdminLayoutProps) {
+  const { staff, user, signOut } = useAuth();
   const [activePage, setActivePage] = useState("Vue d'ensemble");
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const pageTitle = activePage === "Vue d'ensemble" ? "Bonjour, Fatou 👋" : activePage;
+  const initials = (staff?.full_name ?? user?.email ?? "Admin").split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase();
 
   return (
     <div className="app-shell">
@@ -93,9 +95,9 @@ export function AdminLayout({ children }: AdminLayoutProps) {
             <button onClick={() => setActivePage("Paramètres")}>Découvrir les offres <Icon name="chevron" size={15} /></button>
           </div>
           <div className="sidebar-user">
-            <div className="user-avatar">FK</div>
+            <div className="user-avatar">{initials}</div>
             <div className="sidebar-user-copy">
-              <strong>Fatou Koné</strong>
+              <strong>{staff?.full_name ?? "Administrateur"}</strong>
               <span>Administratrice</span>
             </div>
             <button aria-label="Ouvrir les options du profil" className="icon-button user-more" onClick={() => setProfileOpen(!profileOpen)}>
@@ -110,7 +112,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
           <button aria-label="Ouvrir le menu" className="icon-button mobile-menu-button" onClick={() => setMobileMenuOpen(true)}>
             <Icon name="menu" />
           </button>
-          <div className="breadcrumb"><span>Chez Fatou</span><Icon name="chevron" size={14} /><strong>{activePage}</strong></div>
+          <div className="breadcrumb"><span>Restaurant CHIK19</span><Icon name="chevron" size={14} /><strong>{activePage}</strong></div>
           <div className="topbar-actions">
             <label className="global-search">
               <Icon name="search" size={18} />
@@ -133,39 +135,30 @@ export function AdminLayout({ children }: AdminLayoutProps) {
               </button>
               {notificationsOpen && (
                 <div className="popover notification-popover">
-                  <div className="popover-heading"><strong>Notifications</strong><span>2 nouvelles</span></div>
-                  <p><span className="notification-icon"><Icon name="boxes" size={16} /></span><span><strong>Stock à surveiller</strong><small>Huile de palme bientôt épuisée</small></span></p>
-                  <p><span className="notification-icon notification-icon--blue"><Icon name="receipt" size={16} /></span><span><strong>Nouvelle commande</strong><small>Commande #CH-0842 · il y a 2 min</small></span></p>
+                  <div className="popover-heading"><strong>Notifications</strong><span>Live</span></div>
+                  <p><span className="notification-icon"><Icon name="boxes" size={16} /></span><span><strong>Données Supabase</strong><small>Actualisation depuis les tables réelles</small></span></p>
                 </div>
               )}
             </div>
             <div className="topbar-profile">
-              <div className="user-avatar user-avatar--small">FK</div>
-              <div className="topbar-profile-copy"><strong>Fatou Koné</strong><span>Admin</span></div>
+              <div className="user-avatar user-avatar--small">{initials}</div>
+              <div className="topbar-profile-copy"><strong>{staff?.full_name ?? "Administrateur"}</strong><span>Admin</span></div>
               <button aria-label="Options du compte" className="icon-button" onClick={() => setProfileOpen(!profileOpen)}>
                 <Icon name="chevronDown" size={16} />
               </button>
               {profileOpen && (
                 <div className="popover profile-popover">
-                  <strong>Fatou Koné</strong>
-                  <span>fatou@chezfatou.fr</span>
+                  <strong>{staff?.full_name ?? "Administrateur"}</strong>
+                  <span>{user?.email}</span>
                   <button onClick={() => { setActivePage("Paramètres"); setProfileOpen(false); }}>Paramètres du compte</button>
+                  <button onClick={() => void signOut()}>Se déconnecter</button>
                 </div>
               )}
             </div>
           </div>
         </header>
 
-        {activePage === "Vue d'ensemble" ? (
-          children(searchQuery)
-        ) : (
-          <section className="module-placeholder">
-            <span className="eyebrow">ESPACE ADMINISTRATEUR</span>
-            <h1>{pageTitle}</h1>
-            <p>Ce module sera développé dans une prochaine étape. Les données resteront protégées par les règles d’accès du backend.</p>
-            <button className="button button--primary" onClick={() => setActivePage("Vue d'ensemble")}>Retour au tableau de bord</button>
-          </section>
-        )}
+        {children(searchQuery, activePage)}
       </main>
     </div>
   );

@@ -1,171 +1,163 @@
-import { useState } from "react";
-import { dashboardStats, monthlyRevenue, paymentMix, recentOrders, stockAlerts, todayRevenue, topDishes, weeklyRevenue } from "../data/dashboardDemo";
-import type { DashboardPeriod, DashboardStat, RecentOrder } from "../types/dashboard";
-import { Icon, type IconName } from "../components/admin/Icon";
+import { useEffect, useMemo, useState } from "react";
+import { getDishes, getIngredients, getOrders } from "../services/adminService";
+import { supabase } from "../lib/supabase";
+import type { Dish, Ingredient, Order } from "../types/database";
+import { Icon } from "../components/admin/Icon";
 
 interface DashboardPageProps {
   searchQuery: string;
 }
 
-const statIcons: Record<DashboardStat["icon"], IconName> = {
-  revenue: "wallet",
-  orders: "receipt",
-  preparing: "clock",
-  menu: "utensils",
-};
-
-const statusClass: Record<RecentOrder["status"], string> = {
-  "En préparation": "status status--preparing",
-  Prête: "status status--ready",
-  Servie: "status status--served",
-};
-
 function formatCurrency(value: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(value);
+  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(value);
 }
 
-function exportDashboardCsv() {
-  const rows = [
-    ["Indicateur", "Valeur"],
-    ...dashboardStats.map((stat) => [stat.label, stat.value]),
-    [],
-    ["Commande", "Client", "Table", "Articles", "Total", "Statut", "Heure"],
-    ...recentOrders.map((order) => [order.id, order.customer, order.table, order.items, formatCurrency(order.total), order.status, order.time]),
-  ];
-  const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`).join(";")).join("\r\n");
-  const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = "chik-19-tableau-de-bord-demo.csv";
-  anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function RevenueChart({ period, chartView }: { period: DashboardPeriod; chartView: "Chiffre d'affaires" | "Commandes" }) {
-  const rows = period === "Aujourd'hui" ? todayRevenue : period === "Cette semaine" ? weeklyRevenue : monthlyRevenue;
-  const values = rows.map((row) => chartView === "Chiffre d'affaires" ? row.amount : row.orders);
-  const maxValue = chartView === "Chiffre d'affaires"
-    ? period === "Ce mois" ? 10000 : 3000
-    : period === "Ce mois" ? 250 : 80;
-  const points = values.map((value, index) => {
-    const x = 48 + index * (704 / (values.length - 1));
-    const y = 188 - (value / maxValue) * 145;
-    return `${x},${y}`;
-  }).join(" ");
-  const areaPoints = `48,188 ${points} 752,188`;
-  const xLabels = rows.map((row) => row.day);
-
-  return (
-    <div className="chart-wrap">
-      <div className="chart-y-labels">
-        {chartView === "Chiffre d'affaires"
-          ? <><span>{period === "Ce mois" ? "10 000 €" : "3 000 €"}</span><span>{period === "Ce mois" ? "6 700 €" : "2 000 €"}</span><span>{period === "Ce mois" ? "3 300 €" : "1 000 €"}</span><span>0 €</span></>
-          : <><span>{period === "Ce mois" ? "250" : "80"}</span><span>{period === "Ce mois" ? "167" : "53"}</span><span>{period === "Ce mois" ? "83" : "27"}</span><span>0</span></>}
-      </div>
-      <svg className="revenue-chart" viewBox="0 0 800 210" role="img" aria-label={`${chartView} ${period.toLocaleLowerCase("fr")}`}>
-        <defs>
-          <linearGradient id="revenue-fill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#d78a42" stopOpacity=".22" />
-            <stop offset="100%" stopColor="#d78a42" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {[32, 82, 132, 182].map((y) => <line key={y} x1="42" x2="760" y1={y} y2={y} className="chart-gridline" />)}
-        <polygon points={areaPoints} fill="url(#revenue-fill)" />
-        <polyline points={points} fill="none" stroke="#d78a42" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        {values.map((value, index) => <circle key={index} cx={48 + index * (704 / (values.length - 1))} cy={188 - (value / maxValue) * 145} r={index === 5 ? 5 : 3.5} className={index === 5 ? "chart-point chart-point--active" : "chart-point"} />)}
-      </svg>
-      <div className="chart-x-labels">{xLabels.map((label) => <span key={label}>{label}</span>)}</div>
-    </div>
-  );
-}
+const statusLabel: Record<Order["status"], string> = {
+  pending: "En attente",
+  confirmed: "Confirmée",
+  preparing: "En préparation",
+  ready: "Prête",
+  served: "Servie",
+  cancelled: "Annulée",
+};
 
 export function DashboardPage({ searchQuery }: DashboardPageProps) {
-  const [period, setPeriod] = useState<DashboardPeriod>("Aujourd'hui");
-  const [chartView, setChartView] = useState<"Chiffre d'affaires" | "Commandes">("Chiffre d'affaires");
-  const chartRows = period === "Aujourd'hui" ? todayRevenue : period === "Cette semaine" ? weeklyRevenue : monthlyRevenue;
-  const periodTotal = chartRows.reduce((total, row) => total + (chartView === "Chiffre d'affaires" ? row.amount : row.orders), 0);
-  const filteredOrders = recentOrders.filter((order) => {
-    const query = searchQuery.trim().toLocaleLowerCase("fr");
-    return !query || [order.id, order.customer, order.table, order.items].some((value) => value.toLocaleLowerCase("fr").includes(query));
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [dishes, setDishes] = useState<Dish[]>([]);
+  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const [nextOrders, nextDishes, nextIngredients] = await Promise.all([
+          getOrders(),
+          getDishes(),
+          getIngredients(),
+        ]);
+        if (active) {
+          setOrders(nextOrders);
+          setDishes(nextDishes);
+          setIngredients(nextIngredients);
+        }
+      } catch (caught) {
+        if (active) setError(caught instanceof Error ? caught.message : "Chargement impossible.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+
+    const channel = supabase
+      .channel("admin-dashboard")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => void load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "stock_movements" }, () => void load())
+      .subscribe();
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const now = new Date();
+  const paidOrders = orders.filter((order) => order.paid_at);
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const todayRevenue = paidOrders
+    .filter((order) => new Date(order.paid_at as string) >= todayStart)
+    .reduce((sum, order) => sum + Number(order.total_amount), 0);
+  const monthRevenue = paidOrders
+    .filter((order) => new Date(order.paid_at as string) >= monthStart)
+    .reduce((sum, order) => sum + Number(order.total_amount), 0);
+  const lowStock = ingredients.filter((ingredient) => ingredient.is_low);
+  const availableDishes = dishes.filter((dish) => dish.is_available).length;
+
+  const topDishes = useMemo(() => {
+    const totals = new Map<string, number>();
+    orders.forEach((order) => {
+      order.order_items?.forEach((item) => {
+        totals.set(item.dish_name, (totals.get(item.dish_name) ?? 0) + item.quantity);
+      });
+    });
+    return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  }, [orders]);
+
+  const statuses = useMemo(() => {
+    const result: Record<Order["status"], number> = {
+      pending: 0, confirmed: 0, preparing: 0, ready: 0, served: 0, cancelled: 0,
+    };
+    orders.forEach((order) => { result[order.status] += 1; });
+    return result;
+  }, [orders]);
+
+  const filteredOrders = orders.filter((order) => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return true;
+    return [
+      String(order.order_number),
+      statusLabel[order.status],
+      String(order.table_number),
+      ...(order.order_items?.map((item) => item.dish_name) ?? []),
+    ].some((value) => value.toLowerCase().includes(query));
   });
+
+  if (loading) return <div className="dashboard-content"><div className="loading-state">Chargement des données Supabase...</div></div>;
 
   return (
     <div className="dashboard-content">
       <div className="page-heading">
         <div>
-          <div className="heading-overline"><span className="open-indicator" /> SERVICE EN COURS <span className="heading-separator">·</span> {new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date())}</div>
-          <h1>Bonjour, Fatou <span className="wave">👋</span></h1>
-          <p>Voici ce qui se passe dans votre restaurant aujourd'hui.</p>
+          <div className="heading-overline"><span className="open-indicator" /> ACTIVITÉ SUPABASE</div>
+          <h1>Tableau de bord</h1>
+          <p>Données réelles issues de votre base CHIK19.</p>
         </div>
-        <div className="heading-actions">
-          <label className="period-select">
-            <Icon name="calendar" size={17} />
-            <select aria-label="Période du tableau de bord" value={period} onChange={(event) => setPeriod(event.target.value as DashboardPeriod)}>
-              <option>Aujourd'hui</option>
-              <option>Cette semaine</option>
-              <option>Ce mois</option>
-            </select>
-            <Icon name="chevronDown" size={15} />
-          </label>
-          <button className="button button--primary" onClick={exportDashboardCsv}><Icon name="arrowDown" size={17} /> <span>Exporter le rapport</span></button>
-        </div>
+        <button className="button button--primary" onClick={() => window.location.reload()}>
+          <Icon name="clock" size={17} /> Actualiser
+        </button>
       </div>
 
-      <div className="demo-banner">
-        <span className="demo-badge">DÉMO</span>
-        <span>Les chiffres affichés sont des exemples et ne proviennent pas encore de Supabase.</span>
-        <span className="demo-banner-end">Données de démonstration</span>
-      </div>
+      {error && <div className="form-error">{error}</div>}
 
       <section className="stats-grid" aria-label="Indicateurs clés">
-        {dashboardStats.map((stat, index) => (
-          <article className={`stat-card stat-card--${index + 1}`} key={stat.label}>
-            <div className="stat-top">
-              <span className="stat-icon"><Icon name={statIcons[stat.icon]} size={19} /></span>
-              <button className="icon-button stat-more" aria-label={`Plus d'options pour ${stat.label}`}><Icon name="more" size={18} /></button>
-            </div>
-            <p className="stat-label">{stat.label}</p>
-            <div className="stat-value-row"><strong>{stat.value}</strong></div>
-            <div className="stat-foot">
-              <span className={`stat-change stat-change--${stat.direction}`}>
-                {stat.direction === "up" && <Icon name="arrowUp" size={13} />}
-                {stat.change}
-              </span>
-              <span>{stat.note}</span>
-            </div>
+        {[
+          ["CA du jour", formatCurrency(todayRevenue)],
+          ["CA du mois", formatCurrency(monthRevenue)],
+          ["Commandes payées", String(paidOrders.length)],
+          ["Commandes en cours", String(orders.filter((order) => ["pending", "confirmed", "preparing", "ready"].includes(order.status)).length)],
+          ["Plats disponibles", String(availableDishes)],
+          ["Alertes de stock", String(lowStock.length)],
+        ].map(([label, value], index) => (
+          <article className={`stat-card stat-card--${index + 1}`} key={label}>
+            <div className="stat-top"><span className="stat-icon"><Icon name={index === 4 ? "utensils" : index === 5 ? "boxes" : "wallet"} size={19} /></span></div>
+            <p className="stat-label">{label}</p>
+            <div className="stat-value-row"><strong>{value}</strong></div>
           </article>
         ))}
       </section>
 
       <section className="analytics-grid">
         <article className="panel revenue-panel">
-          <div className="panel-heading">
-            <div><h2>Performance du restaurant</h2><p>Suivez vos ventes et votre activité</p></div>
-            <div className="chart-controls">
-              <div className="segmented-control" role="group" aria-label="Indicateur du graphique">
-                <button className={chartView === "Chiffre d'affaires" ? "selected" : ""} onClick={() => setChartView("Chiffre d'affaires")}>Revenus</button>
-                <button className={chartView === "Commandes" ? "selected" : ""} onClick={() => setChartView("Commandes")}>Commandes</button>
-              </div>
-              <button aria-label="Plus d'options" className="icon-button"><Icon name="more" /></button>
-            </div>
+          <div className="panel-heading"><div><h2>Répartition des commandes</h2><p>Statuts actuels enregistrés</p></div></div>
+          <div className="status-grid">
+            {(Object.keys(statuses) as Order["status"][]).map((status) => (
+              <div className="status-row" key={status}><span>{statusLabel[status]}</span><strong>{statuses[status]}</strong></div>
+            ))}
           </div>
-          <div className="chart-summary"><strong>{chartView === "Chiffre d'affaires" ? formatCurrency(periodTotal) : periodTotal.toLocaleString("fr-FR")}</strong><span className="stat-change stat-change--up"><Icon name="arrowUp" size={13} /> 12,8 %</span><span>{period.toLocaleLowerCase("fr")}</span></div>
-          <RevenueChart period={period} chartView={chartView} />
-          <div className="chart-legend"><span><i className="legend-dot legend-dot--accent" />{chartView}</span><span><i className="legend-dot legend-dot--muted" />Période précédente</span></div>
         </article>
-
         <article className="panel payments-panel">
-          <div className="panel-heading">
-            <div><h2>Moyens de paiement</h2><p>Répartition des encaissements</p></div>
-            <button className="icon-button" aria-label="Plus d'options"><Icon name="more" /></button>
-          </div>
-          <div className="donut-wrap">
-            <div className="donut-chart"><div className="donut-center"><strong>2 845 €</strong><span>Encaissé</span></div></div>
-          </div>
+          <div className="panel-heading"><div><h2>Paiements</h2><p>Moyens enregistrés</p></div></div>
           <div className="payment-legend">
-            {paymentMix.map((item) => (
-              <div className="payment-row" key={item.label}><span><i style={{ backgroundColor: item.color }} />{item.label}</span><strong>{item.amount}</strong></div>
+            {(["card", "cash"] as const).map((method) => (
+              <div className="payment-row" key={method}>
+                <span>{method === "card" ? "Carte" : "Espèces"}</span>
+                <strong>{paidOrders.filter((order) => order.payment_method === method).length}</strong>
+              </div>
             ))}
           </div>
         </article>
@@ -173,65 +165,54 @@ export function DashboardPage({ searchQuery }: DashboardPageProps) {
 
       <section className="bottom-grid">
         <article className="panel orders-panel">
-          <div className="panel-heading panel-heading--table">
-            <div><h2>Commandes récentes <span className="heading-count">12</span></h2><p>Les dernières commandes de votre restaurant</p></div>
-            <button className="text-button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Voir toutes <Icon name="chevron" size={15} /></button>
-          </div>
+          <div className="panel-heading"><div><h2>Dernières commandes</h2><p>Actualisation en temps réel</p></div></div>
           <div className="table-scroll">
             <table>
-              <thead><tr><th>COMMANDE</th><th>CLIENT / TABLE</th><th>ARTICLES</th><th>TOTAL</th><th>STATUT</th><th>HEURE</th></tr></thead>
+              <thead><tr><th>COMMANDE</th><th>TABLE</th><th>ARTICLES</th><th>TOTAL</th><th>STATUT</th><th>DATE</th></tr></thead>
               <tbody>
-                {filteredOrders.map((order) => (
+                {filteredOrders.slice(0, 15).map((order) => (
                   <tr key={order.id}>
-                    <td><strong className="order-id">{order.id}</strong></td>
-                    <td><span className="customer-name">{order.customer}</span><small className="table-name">{order.table}</small></td>
-                    <td className="order-items">{order.items}</td>
-                    <td className="order-total">{formatCurrency(order.total)}</td>
-                    <td><span className={statusClass[order.status]}><i />{order.status}</span></td>
-                    <td className="order-time">{order.time}</td>
+                    <td><strong className="order-id">#{order.order_number}</strong></td>
+                    <td>{order.table_number}</td>
+                    <td className="order-items">{order.order_items?.map((item) => `${item.dish_name} × ${item.quantity}`).join(", ") || "—"}</td>
+                    <td className="order-total">{formatCurrency(Number(order.total_amount))}</td>
+                    <td><span className="status status--preparing">{statusLabel[order.status]}</span></td>
+                    <td>{new Date(order.created_at).toLocaleString("fr-FR")}</td>
                   </tr>
                 ))}
-                {filteredOrders.length === 0 && <tr><td className="empty-orders" colSpan={6}>Aucune commande ne correspond à « {searchQuery} ».</td></tr>}
               </tbody>
             </table>
           </div>
-          <div className="table-footer"><span>Affichage de <strong>{filteredOrders.length}</strong> commandes récentes</span><button className="table-next" aria-label="Page suivante"><Icon name="chevron" size={16} /></button></div>
         </article>
-
         <div className="side-panels">
           <article className="panel stock-panel">
-            <div className="panel-heading">
-              <div><h2>Alertes de stock <span className="alert-count">{stockAlerts.length}</span></h2><p>Ingrédients à réapprovisionner</p></div>
-              <button className="text-button text-button--small">Inventaire <Icon name="chevron" size={14} /></button>
-            </div>
+            <div className="panel-heading"><div><h2>Alertes de stock</h2><p>Ingrédients sous le seuil</p></div></div>
             <div className="stock-list">
-              {stockAlerts.map((item) => (
-                <div className="stock-row" key={item.ingredient}>
-                  <span className={`stock-icon ${item.level === "Critique" ? "stock-icon--critical" : ""}`}><Icon name="alert" size={16} /></span>
-                  <span className="stock-copy"><strong>{item.ingredient}</strong><small>{item.amount}</small></span>
-                  <span className={`stock-level ${item.level === "Critique" ? "stock-level--critical" : ""}`}>{item.level}</span>
+              {lowStock.map((ingredient) => (
+                <div className="stock-row" key={ingredient.id}>
+                  <span className="stock-icon stock-icon--critical"><Icon name="alert" size={16} /></span>
+                  <span className="stock-copy"><strong>{ingredient.name}</strong><small>{ingredient.stock_qty} {ingredient.unit}</small></span>
+                  <span className="stock-level stock-level--critical">Faible</span>
                 </div>
               ))}
+              {lowStock.length === 0 && <p className="empty-state">Aucune alerte de stock.</p>}
             </div>
           </article>
           <article className="panel top-dishes-panel">
-            <div className="panel-heading">
-              <div><h2>Plats populaires</h2><p>Meilleures ventes cette semaine</p></div>
-              <button className="icon-button" aria-label="Plus d'options"><Icon name="more" /></button>
-            </div>
+            <div className="panel-heading"><div><h2>Plats les plus vendus</h2><p>Toutes les commandes chargées</p></div></div>
             <div className="dish-list">
-              {topDishes.slice(0, 4).map((dish, index) => (
-                <div className="dish-row" key={dish.name}>
-                  <span className={`dish-rank ${index === 0 ? "dish-rank--first" : ""}`}>{String(index + 1).padStart(2, "0")}</span>
-                  <span className="dish-copy"><strong>{dish.name}</strong><small>{dish.category}</small></span>
-                  <span className="dish-sold">{dish.sold}<small>vendus</small></span>
+              {topDishes.map(([name, sold], index) => (
+                <div className="dish-row" key={name}>
+                  <span className="dish-rank">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="dish-copy"><strong>{name}</strong></span>
+                  <span className="dish-sold">{sold}<small>vendus</small></span>
                 </div>
               ))}
+              {topDishes.length === 0 && <p className="empty-state">Aucune vente enregistrée.</p>}
             </div>
           </article>
         </div>
       </section>
-      <footer className="dashboard-footer"><span><span className="open-indicator" /> Tout est à jour</span><span>Dernière synchronisation : aujourd'hui à 14:32</span></footer>
     </div>
   );
 }
