@@ -9,7 +9,11 @@ const colonnes: { statut: Statut; titre: string; action?: string; vide: string }
 ];
 
 export default function Cuisine() {
+<<<<<<< HEAD
+  const { commandes, loading, busyId, error, avancer, simuler } = useCommandes();
+=======
   const { commandes, avancer, simuler } = useCommandes();
+>>>>>>> origin/main
   const [maintenant, setMaintenant] = useState(() => Date.now());
 
   // Met à jour les minutes d'attente
@@ -30,6 +34,10 @@ export default function Cuisine() {
     const minutes = Math.max(0, Math.floor((maintenant - c.creeeA) / 60_000));
     const urgence =
       c.statut === "ready" ? "ok" : minutes >= 15 ? "retard" : minutes >= 8 ? "attention" : "ok";
+<<<<<<< HEAD
+    const estOccupe = busyId === c.id;
+=======
+>>>>>>> origin/main
 
     return (
       <article key={c.id} className={`ticket ${urgence}`}>
@@ -41,7 +49,11 @@ export default function Cuisine() {
         </header>
         <ul>
           {c.plats.map((p) => (
+<<<<<<< HEAD
+            <li key={p.id}>
+=======
             <li key={p.nom}>
+>>>>>>> origin/main
               <strong>{p.quantite}×</strong>
               <div>
                 {p.nom}
@@ -50,7 +62,15 @@ export default function Cuisine() {
             </li>
           ))}
         </ul>
+<<<<<<< HEAD
+        {action && (
+          <button disabled={estOccupe} onClick={() => avancer(c.id)}>
+            {estOccupe ? "Mise à jour..." : action}
+          </button>
+        )}
+=======
         {action && <button onClick={() => avancer(c.id)}>{action}</button>}
+>>>>>>> origin/main
       </article>
     );
   }
@@ -59,9 +79,20 @@ export default function Cuisine() {
     <main className="cuisine">
       <header className="barre">
         <h1>Cuisine</h1>
+<<<<<<< HEAD
+        <button className="simuler" onClick={simuler}>
+          Simuler une commande
+        </button>
+      </header>
+
+      {error && <p className="erreur" role="alert">{error}</p>}
+      {loading && <p className="vide">Chargement des commandes...</p>}
+
+=======
         <button className="simuler" onClick={simuler}>Simuler une commande</button>
       </header>
 
+>>>>>>> origin/main
       {totaux.size > 0 && (
         <section className="totaux" aria-label="Plats restant à cuisiner">
           {[...totaux].map(([nom, total]) => (
