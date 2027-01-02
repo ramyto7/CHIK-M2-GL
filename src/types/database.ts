@@ -1,8 +1,12 @@
 export interface Staff {
   user_id: string;
   full_name: string;
-  role: "admin" | "waiter" | "kitchen" | "cashier";
+  role: StaffRole;
 }
+
+export type StaffRole = "admin" | "waiter" | "kitchen" | "cashier";
+export type OrderStatus = "pending" | "confirmed" | "preparing" | "ready" | "served" | "cancelled";
+export type PaymentMethod = "cash" | "card";
 
 export interface Category {
   id: string;
@@ -54,11 +58,17 @@ export interface Order {
   id: string;
   order_number: number;
   table_number: number;
-  status: "pending" | "confirmed" | "preparing" | "ready" | "served" | "cancelled";
+  status: OrderStatus;
   note: string | null;
   total_amount: number;
-  payment_method: "cash" | "card" | null;
+  payment_method: PaymentMethod | null;
   paid_at: string | null;
   created_at: string;
   order_items?: OrderItem[];
+}
+
+export interface DailySale {
+  day: string;
+  paid_orders: number;
+  revenue: number;
 }
