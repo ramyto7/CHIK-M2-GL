@@ -1,15 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { getDishes, getIngredients, getOrders } from "../services/adminService";
+import { getDailySales, getDishes, getIngredients, getOrders } from "../services/adminService";
 import { supabase } from "../lib/supabase";
-import type { Dish, Ingredient, Order } from "../types/database";
+import type { DailySale, Dish, Ingredient, Order } from "../types/database";
 import { Icon } from "../components/admin/Icon";
+import { formatCurrency } from "../lib/formatCurrency";
 
 interface DashboardPageProps {
   searchQuery: string;
-}
-
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(value);
 }
 
 const statusLabel: Record<Order["status"], string> = {
@@ -25,6 +22,7 @@ export function DashboardPage({ searchQuery }: DashboardPageProps) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [dishes, setDishes] = useState<Dish[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [dailySales, setDailySales] = useState<DailySale[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -34,15 +32,17 @@ export function DashboardPage({ searchQuery }: DashboardPageProps) {
       setLoading(true);
       setError("");
       try {
-        const [nextOrders, nextDishes, nextIngredients] = await Promise.all([
+        const [nextOrders, nextDishes, nextIngredients, nextDailySales] = await Promise.all([
           getOrders(),
           getDishes(),
           getIngredients(),
+          getDailySales(),
         ]);
         if (active) {
           setOrders(nextOrders);
           setDishes(nextDishes);
           setIngredients(nextIngredients);
+          setDailySales(nextDailySales);
         }
       } catch (caught) {
         if (active) setError(caught instanceof Error ? caught.message : "Chargement impossible.");
@@ -64,23 +64,22 @@ export function DashboardPage({ searchQuery }: DashboardPageProps) {
     };
   }, []);
 
-  const now = new Date();
-  const paidOrders = orders.filter((order) => order.paid_at);
-  const todayStart = new Date(now);
-  todayStart.setHours(0, 0, 0, 0);
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const todayRevenue = paidOrders
-    .filter((order) => new Date(order.paid_at as string) >= todayStart)
-    .reduce((sum, order) => sum + Number(order.total_amount), 0);
-  const monthRevenue = paidOrders
-    .filter((order) => new Date(order.paid_at as string) >= monthStart)
-    .reduce((sum, order) => sum + Number(order.total_amount), 0);
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Africa/Algiers" });
+  const month = today.slice(0, 7);
+  const todayRevenue = dailySales
+    .filter((sale) => sale.day === today)
+    .reduce((sum, sale) => sum + Number(sale.revenue), 0);
+  const monthRevenue = dailySales
+    .filter((sale) => sale.day.startsWith(month))
+    .reduce((sum, sale) => sum + Number(sale.revenue), 0);
+  const totalPaidOrders = dailySales.reduce((sum, sale) => sum + Number(sale.paid_orders), 0);
+  const recentPaidOrders = orders.filter((order) => order.paid_at);
   const lowStock = ingredients.filter((ingredient) => ingredient.is_low);
   const availableDishes = dishes.filter((dish) => dish.is_available).length;
 
   const topDishes = useMemo(() => {
     const totals = new Map<string, number>();
-    orders.forEach((order) => {
+    orders.filter((order) => order.paid_at).forEach((order) => {
       order.order_items?.forEach((item) => {
         totals.set(item.dish_name, (totals.get(item.dish_name) ?? 0) + item.quantity);
       });
@@ -128,7 +127,7 @@ export function DashboardPage({ searchQuery }: DashboardPageProps) {
         {[
           ["CA du jour", formatCurrency(todayRevenue)],
           ["CA du mois", formatCurrency(monthRevenue)],
-          ["Commandes payées", String(paidOrders.length)],
+          ["Commandes payées", String(totalPaidOrders)],
           ["Commandes en cours", String(orders.filter((order) => ["pending", "confirmed", "preparing", "ready"].includes(order.status)).length)],
           ["Plats disponibles", String(availableDishes)],
           ["Alertes de stock", String(lowStock.length)],
@@ -151,12 +150,12 @@ export function DashboardPage({ searchQuery }: DashboardPageProps) {
           </div>
         </article>
         <article className="panel payments-panel">
-          <div className="panel-heading"><div><h2>Paiements</h2><p>Moyens enregistrés</p></div></div>
+          <div className="panel-heading"><div><h2>Paiements récents</h2><p>Sur les commandes chargées</p></div></div>
           <div className="payment-legend">
             {(["card", "cash"] as const).map((method) => (
               <div className="payment-row" key={method}>
                 <span>{method === "card" ? "Carte" : "Espèces"}</span>
-                <strong>{paidOrders.filter((order) => order.payment_method === method).length}</strong>
+                <strong>{recentPaidOrders.filter((order) => order.payment_method === method).length}</strong>
               </div>
             ))}
           </div>
@@ -199,7 +198,7 @@ export function DashboardPage({ searchQuery }: DashboardPageProps) {
             </div>
           </article>
           <article className="panel top-dishes-panel">
-            <div className="panel-heading"><div><h2>Plats les plus vendus</h2><p>Toutes les commandes chargées</p></div></div>
+            <div className="panel-heading"><div><h2>Plats les plus vendus</h2><p>Commandes payées récentes</p></div></div>
             <div className="dish-list">
               {topDishes.map(([name, sold], index) => (
                 <div className="dish-row" key={name}>

@@ -4,31 +4,51 @@ import {
   deleteCategory,
   deleteDish,
   getCategories,
+  getDailySales,
   getDishes,
   getIngredients,
   getOrders,
   getStaff,
   getStockMovements,
+  payOrder,
   removeStaff,
   saveCategory,
   saveDish,
   saveStockMovement,
+  setOrderStatus,
 } from "../services/adminService";
 import { supabase } from "../lib/supabase";
-import type { Category, Dish, Ingredient, Order, Staff, StockMovement } from "../types/database";
+import type { Category, DailySale, Dish, Ingredient, Order, OrderStatus, PaymentMethod, Staff, StaffRole, StockMovement } from "../types/database";
+import { formatCurrency } from "../lib/formatCurrency";
 
 interface Props {
   activePage: string;
   searchQuery: string;
 }
 
-function formatMoney(value: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(value);
-}
-
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Opération impossible.";
 }
+
+function isStaffRole(value: string): value is StaffRole {
+  return value === "admin" || value === "waiter" || value === "kitchen" || value === "cashier";
+}
+
+const nextOrderStatus: Partial<Record<Order["status"], OrderStatus>> = {
+  pending: "confirmed",
+  confirmed: "preparing",
+  preparing: "ready",
+  ready: "served",
+};
+
+const orderStatusLabels: Record<Order["status"], string> = {
+  pending: "En attente",
+  confirmed: "Confirmée",
+  preparing: "En préparation",
+  ready: "Prête",
+  served: "Servie",
+  cancelled: "Annulée",
+};
 
 export function AdminModulesPage({ activePage, searchQuery }: Props) {
   if (activePage === "Carte & menus") return <MenusModule />;
@@ -36,8 +56,6 @@ export function AdminModulesPage({ activePage, searchQuery }: Props) {
   if (activePage === "Équipe") return <TeamModule />;
   if (activePage === "Commandes") return <OrdersModule searchQuery={searchQuery} />;
   if (activePage === "Rapports") return <ReportsModule />;
-  if (activePage === "Tables & QR") return <UnavailableModule title="Tables & QR codes" text="Le schéma ne contient aucune table dédiée aux tables physiques ni route QR métier. Fournissez au backend une table et les identifiants réels à utiliser." />;
-  if (activePage === "Paramètres") return <SettingsModule />;
   return <UnavailableModule title={activePage} text="Ce module n’est pas disponible avec le schéma actuel." />;
 }
 
@@ -129,7 +147,7 @@ function MenusModule() {
                     <tr key={dish.id}>
                       <td><strong>{dish.name}</strong><small className="table-name">{dish.description}</small></td>
                       <td>{dish.categories?.name ?? "—"}</td>
-                      <td>{formatMoney(Number(dish.price))}</td>
+                      <td>{formatCurrency(Number(dish.price))}</td>
                       <td><span className={`status ${dish.is_available ? "status--served" : "status--cancelled"}`}>{dish.is_available ? "Disponible" : "Indisponible"}</span></td>
                       <td>
                         <button className="text-button" onClick={() => setEditingDish(dish)}>Modifier</button>
@@ -151,6 +169,7 @@ function MenusModule() {
             <label>Nom<input value={editingDish.name} onChange={(event) => setEditingDish({ ...editingDish, name: event.target.value })} required /></label>
             <label>Description<textarea value={editingDish.description ?? ""} onChange={(event) => setEditingDish({ ...editingDish, description: event.target.value })} /></label>
             <label>Prix<input type="number" min="0" step="0.01" value={editingDish.price} onChange={(event) => setEditingDish({ ...editingDish, price: Number(event.target.value) })} required /></label>
+            <label>URL de l’image<input type="url" value={editingDish.image_url ?? ""} onChange={(event) => setEditingDish({ ...editingDish, image_url: event.target.value || null })} /></label>
             <label>Catégorie<select value={editingDish.category_id} onChange={(event) => setEditingDish({ ...editingDish, category_id: event.target.value })}>
               {categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}
             </select></label>
@@ -228,7 +247,7 @@ function TeamModule() {
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
-  const [role, setRole] = useState("waiter");
+  const [role, setRole] = useState<StaffRole>("waiter");
 
   const load = async () => {
     setLoading(true);
@@ -255,7 +274,7 @@ function TeamModule() {
           <form className="stack-form" onSubmit={submit}>
             <label>Nom complet<input value={fullName} onChange={(event) => setFullName(event.target.value)} required /></label>
             <label>Email du compte existant<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-            <label>Rôle<select value={role} onChange={(event) => setRole(event.target.value)}><option value="admin">Administrateur</option><option value="waiter">Serveur</option><option value="kitchen">Cuisinier</option><option value="cashier">Caissier</option></select></label>
+            <label>Rôle<select value={role} onChange={(event) => { if (isStaffRole(event.target.value)) setRole(event.target.value); }}><option value="admin">Administrateur</option><option value="waiter">Serveur</option><option value="kitchen">Cuisinier</option><option value="cashier">Caissier</option></select></label>
             <button className="button button--primary" type="submit">Ajouter</button>
           </form>
         </section>
@@ -278,6 +297,7 @@ function OrdersModule({ searchQuery }: { searchQuery: string }) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState<Order | null>(null);
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -300,6 +320,40 @@ function OrdersModule({ searchQuery }: { searchQuery: string }) {
     return matchesStatus && matchesQuery;
   });
 
+  const refreshSelectedOrder = async (orderId: string) => {
+    const updatedOrders = await getOrders();
+    setOrders(updatedOrders);
+    setSelected(updatedOrders.find((order) => order.id === orderId) ?? null);
+  };
+
+  const changeStatus = async (order: Order, nextStatus: OrderStatus) => {
+    setSavingOrderId(order.id);
+    setError("");
+    try {
+      await setOrderStatus(order.id, nextStatus);
+      await refreshSelectedOrder(order.id);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSavingOrderId(null);
+    }
+  };
+
+  const recordPayment = async (order: Order, method: PaymentMethod) => {
+    setSavingOrderId(order.id);
+    setError("");
+    try {
+      await payOrder(order.id, method);
+      await refreshSelectedOrder(order.id);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSavingOrderId(null);
+    }
+  };
+
+  const selectedNextStatus = selected ? nextOrderStatus[selected.status] : undefined;
+
   return (
     <div className="dashboard-content">
       <PageHeader title="Commandes" description="Consultation en temps réel des commandes et de leurs lignes." />
@@ -316,9 +370,9 @@ function OrdersModule({ searchQuery }: { searchQuery: string }) {
             {filtered.map((order) => (
               <tr key={order.id}>
                 <td><strong>#{order.order_number}</strong></td><td>{order.table_number}</td>
-                <td>{new Date(order.created_at).toLocaleString("fr-FR")}</td><td>{formatMoney(Number(order.total_amount))}</td>
-                <td>{order.paid_at ? `${order.payment_method ?? "Payée"}` : "Non payé"}</td>
-                <td><span className="status status--preparing">{order.status}</span></td>
+                <td>{new Date(order.created_at).toLocaleString("fr-FR")}</td><td>{formatCurrency(Number(order.total_amount))}</td>
+                <td>{order.paid_at ? (order.payment_method === "cash" ? "Espèces" : order.payment_method === "card" ? "Carte" : "Payée") : "Non payée"}</td>
+                <td><span className="status status--preparing">{orderStatusLabels[order.status]}</span></td>
                 <td><button className="text-button" onClick={() => setSelected(order)}>Détails</button></td>
               </tr>
             ))}
@@ -331,10 +385,39 @@ function OrdersModule({ searchQuery }: { searchQuery: string }) {
             <h2>Commande #{selected.order_number}</h2>
             <p>Table {selected.table_number} · {new Date(selected.created_at).toLocaleString("fr-FR")}</p>
             <div className="detail-list">{selected.order_items?.map((item) => (
-              <div className="simple-row" key={item.id}><strong>{item.dish_name}</strong><span>× {item.quantity}</span><span>{formatMoney(Number(item.unit_price) * item.quantity)}</span></div>
+              <div className="simple-row" key={item.id}><strong>{item.dish_name}</strong><span>× {item.quantity}</span><span>{formatCurrency(Number(item.unit_price) * item.quantity)}</span></div>
             ))}</div>
             {selected.note && <p><strong>Note :</strong> {selected.note}</p>}
-            <div className="modal-actions"><button className="button" onClick={() => setSelected(null)}>Fermer</button></div>
+            <p><strong>Statut :</strong> {orderStatusLabels[selected.status]}</p>
+            {selectedNextStatus && (
+              <button
+                className="button button--primary"
+                disabled={savingOrderId === selected.id}
+                onClick={() => void changeStatus(selected, selectedNextStatus)}
+              >
+                {savingOrderId === selected.id ? "Enregistrement..." : `Passer à : ${orderStatusLabels[selectedNextStatus]}`}
+              </button>
+            )}
+            <div className="modal-actions">
+              {!selected.paid_at && !["pending", "cancelled"].includes(selected.status) && (
+                <>
+                  <button className="button" disabled={savingOrderId === selected.id} onClick={() => void recordPayment(selected, "cash")}>Payer en espèces</button>
+                  <button className="button" disabled={savingOrderId === selected.id} onClick={() => void recordPayment(selected, "card")}>Payer par carte</button>
+                </>
+              )}
+              {!selected.paid_at && ["pending", "confirmed", "preparing", "ready"].includes(selected.status) && (
+                <button
+                  className="button text-button--danger"
+                  disabled={savingOrderId === selected.id}
+                  onClick={() => {
+                    if (window.confirm("Annuler cette commande ?")) void changeStatus(selected, "cancelled");
+                  }}
+                >
+                  Annuler la commande
+                </button>
+              )}
+              <button className="button" onClick={() => setSelected(null)}>Fermer</button>
+            </div>
           </section>
         </div>
       )}
@@ -343,21 +426,20 @@ function OrdersModule({ searchQuery }: { searchQuery: string }) {
 }
 
 function ReportsModule() {
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [dailySales, setDailySales] = useState<DailySale[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    void getOrders().then(setOrders).catch((caught) => setError(errorMessage(caught))).finally(() => setLoading(false));
+    void getDailySales().then(setDailySales).catch((caught) => setError(errorMessage(caught))).finally(() => setLoading(false));
   }, []);
 
-  const paid = orders.filter((order) => order.paid_at);
-  const revenue = paid.reduce((sum, order) => sum + Number(order.total_amount), 0);
-  const cancelled = orders.filter((order) => order.status === "cancelled").length;
+  const paidOrders = dailySales.reduce((sum, sale) => sum + Number(sale.paid_orders), 0);
+  const revenue = dailySales.reduce((sum, sale) => sum + Number(sale.revenue), 0);
 
   const exportCsv = () => {
     const rows = [
-      ["Commande", "Date", "Table", "Statut", "Paiement", "Montant"],
-      ...orders.map((order) => [order.order_number, order.created_at, order.table_number, order.status, order.paid_at ? "Payée" : "Non payée", Number(order.total_amount).toFixed(2)]),
+      ["Date", "Commandes payées", "Chiffre d’affaires (DZD)"],
+      ...dailySales.map((sale) => [sale.day, sale.paid_orders, Number(sale.revenue).toFixed(2)]),
     ];
     const csv = rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(";")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
@@ -373,30 +455,17 @@ function ReportsModule() {
       {loading ? <div className="loading-state">Chargement...</div> : (
         <>
           <section className="stats-grid">
-            <article className="stat-card"><p className="stat-label">Chiffre d’affaires payé</p><div className="stat-value-row"><strong>{formatMoney(revenue)}</strong></div></article>
-            <article className="stat-card"><p className="stat-label">Commandes payées</p><div className="stat-value-row"><strong>{paid.length}</strong></div></article>
-            <article className="stat-card"><p className="stat-label">Commandes annulées</p><div className="stat-value-row"><strong>{cancelled}</strong></div></article>
+            <article className="stat-card"><p className="stat-label">Chiffre d’affaires payé</p><div className="stat-value-row"><strong>{formatCurrency(revenue)}</strong></div></article>
+            <article className="stat-card"><p className="stat-label">Commandes payées</p><div className="stat-value-row"><strong>{paidOrders}</strong></div></article>
+            <article className="stat-card"><p className="stat-label">Jours avec ventes</p><div className="stat-value-row"><strong>{dailySales.length}</strong></div></article>
           </section>
-          <section className="panel"><div className="panel-heading"><div><h2>Historique des ventes</h2><p>{orders.length} commandes chargées</p></div><button className="button button--primary" onClick={exportCsv}>Exporter CSV</button></div>
-            <div className="table-scroll"><table><thead><tr><th>NUMÉRO</th><th>DATE</th><th>STATUT</th><th>Paiement</th><th>TOTAL</th></tr></thead><tbody>
-              {paid.map((order) => <tr key={order.id}><td>#{order.order_number}</td><td>{new Date(order.created_at).toLocaleString("fr-FR")}</td><td>{order.status}</td><td>{order.payment_method}</td><td>{formatMoney(Number(order.total_amount))}</td></tr>)}
+          <section className="panel"><div className="panel-heading"><div><h2>Ventes par jour</h2><p>{dailySales.length} jours enregistrés dans Supabase</p></div><button className="button button--primary" onClick={exportCsv}>Exporter CSV</button></div>
+            <div className="table-scroll"><table><thead><tr><th>DATE</th><th>COMMANDES PAYÉES</th><th>CHIFFRE D’AFFAIRES</th></tr></thead><tbody>
+              {dailySales.map((sale) => <tr key={sale.day}><td>{new Date(`${sale.day}T12:00:00`).toLocaleDateString("fr-FR")}</td><td>{sale.paid_orders}</td><td>{formatCurrency(Number(sale.revenue))}</td></tr>)}
             </tbody></table></div>
           </section>
         </>
       )}
-    </div>
-  );
-}
-
-function SettingsModule() {
-  return (
-    <div className="dashboard-content">
-      <PageHeader title="Paramètres" description="Informations disponibles dans le schéma actuel." />
-      <section className="panel info-panel">
-        <h2>Paramètres du restaurant</h2>
-        <p>Le schéma fourni ne contient aucune table de restaurant, abonnement, coordonnées ou configuration générale. Ces champs ne sont pas inventés.</p>
-        <p><strong>Intervention backend nécessaire :</strong> créer une table de restaurant avec les paramètres autorisés et les politiques RLS associées.</p>
-      </section>
     </div>
   );
 }

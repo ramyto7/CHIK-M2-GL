@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Category, Dish, Ingredient, Order, StockMovement } from "../types/database";
+import type { Category, DailySale, Dish, Ingredient, Order, OrderStatus, PaymentMethod, StaffRole, StockMovement } from "../types/database";
 
 export async function getCategories() {
   const { data, error } = await supabase.from("categories").select("id,name,position").order("position");
@@ -74,13 +74,38 @@ export async function getOrders() {
   return data as Order[];
 }
 
+export async function getDailySales() {
+  const { data, error } = await supabase
+    .from("daily_sales")
+    .select("day,paid_orders,revenue")
+    .order("day", { ascending: false });
+  if (error) throw error;
+  return data as DailySale[];
+}
+
+export async function setOrderStatus(orderId: string, status: OrderStatus) {
+  const { error } = await supabase.rpc("set_order_status", {
+    p_order_id: orderId,
+    p_status: status,
+  });
+  if (error) throw error;
+}
+
+export async function payOrder(orderId: string, method: PaymentMethod) {
+  const { error } = await supabase.rpc("pay_order", {
+    p_order_id: orderId,
+    p_method: method,
+  });
+  if (error) throw error;
+}
+
 export async function getStaff() {
   const { data, error } = await supabase.from("staff").select("user_id,full_name,role").order("full_name");
   if (error) throw error;
   return data;
 }
 
-export async function addStaff(email: string, fullName: string, role: string) {
+export async function addStaff(email: string, fullName: string, role: StaffRole) {
   const { error } = await supabase.rpc("add_staff", { p_email: email, p_full_name: fullName, p_role: role });
   if (error) throw error;
 }
