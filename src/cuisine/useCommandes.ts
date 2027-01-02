@@ -137,7 +137,7 @@ export function useCommandes() {
         table: 1 + (id % 12),
         statut: "confirmed",
         creeeA: Date.now(),
-        plats: exemples[id % exemples.length],
+        plats: exemples[id % exemples.length] ?? [],
       }];
     });
   }
