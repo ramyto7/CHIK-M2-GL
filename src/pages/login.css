@@ -1,0 +1,150 @@
+body {
+  margin: 0;
+}
+
+.login-page {
+  align-items: center;
+  background: #f5f6f3;
+  box-sizing: border-box;
+  color: #202827;
+  display: flex;
+  font-family: "DM Sans", "Segoe UI", Arial, sans-serif;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 20px;
+}
+
+.login-page .login-card {
+  background: #fff;
+  border: 1px solid #e4e7e3;
+  border-radius: 14px;
+  box-sizing: border-box;
+  max-width: 420px;
+  padding: 32px;
+  width: 100%;
+}
+
+.login-brand {
+  align-items: center;
+  display: flex;
+  font-size: 18px;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.login-mark {
+  background: #b9642a;
+  border-radius: 12px 12px 12px 4px;
+  color: #fff;
+  font-weight: 800;
+  padding: 8px 9px;
+}
+
+.login-mark small {
+  font-size: 10px;
+}
+
+.login-page h1 {
+  font-size: 25px;
+  letter-spacing: -0.5px;
+  line-height: 1.2;
+  margin: 0 0 8px;
+}
+
+.login-page p {
+  color: #5f6967;
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 0 0 24px;
+}
+
+.login-page form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.login-page label {
+  color: #3c4644;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 6px;
+}
+
+.login-page input {
+  border: 1px solid #c9cfcb;
+  border-radius: 8px;
+  box-sizing: border-box;
+  font:
+    400 16px "DM Sans",
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  min-height: 46px;
+  padding: 0 12px;
+  width: 100%;
+}
+
+.login-page .login-submit {
+  align-items: center;
+  background: #a95720;
+  border: 0;
+  border-radius: 8px;
+  box-sizing: border-box;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  font:
+    600 16px "DM Sans",
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 16px;
+  text-decoration: none;
+  width: 100%;
+}
+
+.login-page .login-submit:hover {
+  background: #93491a;
+}
+
+.login-page .login-submit:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.login-page .login-secondary {
+  background: none;
+  border: 0;
+  color: #5f6967;
+  cursor: pointer;
+  display: block;
+  font:
+    500 14px "DM Sans",
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  margin: 14px auto 0;
+  padding: 8px;
+  text-decoration: underline;
+}
+
+.login-page input:focus-visible,
+.login-page button:focus-visible,
+.login-page a:focus-visible {
+  outline: 3px solid #d78a42;
+  outline-offset: 2px;
+}
+
+.login-error {
+  background: #fff1ed;
+  border: 1px solid #f2d2c8;
+  border-radius: 8px;
+  color: #8c3423;
+  font-size: 14px;
+  padding: 10px 12px;
+}

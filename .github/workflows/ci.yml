@@ -1,0 +1,44 @@
+
+name: CHIK19 - Continuous Integration
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "feature/**"
+      - feature/customer-side
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  
+  ci:
+    runs-on: ubuntu-latest
+
+    env:
+      VITE_SUPABASE_URL: https://example.supabase.co
+      VITE_SUPABASE_ANON_KEY: test-anon-key
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test -- --passWithNoTests
+
+      - name: Build application
+        run: npm run build
+
+      - name: CI completed
+        run: echo "CHIK 19 CI completed successfully!"
